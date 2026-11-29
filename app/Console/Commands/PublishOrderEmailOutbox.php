@@ -1,6 +1,7 @@
 <?php
 
-namespace App\Console\Commands;
+namespace App\Console\Commands;            // lockForUpdate + skipLocked: لو شغّلتِ أكثر من ناشر لا يلمسان الصف نفسه.
+
 
 use App\Jobs\SendOrderEmailJob;
 use Illuminate\Console\Command;
@@ -18,7 +19,6 @@ class PublishOrderEmailOutbox extends Command
     public function handle(): int
     {
         DB::transaction(function () {
-            // lockForUpdate + skipLocked: لو شغّلتِ أكثر من ناشر لا يلمسان الصف نفسه.
             $rows = OrderEmailOutbox::query()
                 ->where('status', 'pending')
                 ->where(function ($query) {
@@ -62,8 +62,7 @@ class PublishOrderEmailOutbox extends Command
 
                     $this->error("RabbitMQ unavailable for Order #{$row->order_id}");
 
-                    // RabbitMQ غائب: لا فائدة من تجربة الباقي في هذه الدورة
-                    // (وإلا ننتظر مهلة اتصال لكل صف).
+                   
                     break;
                 }
             }

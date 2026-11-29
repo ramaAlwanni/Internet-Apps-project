@@ -9,5 +9,6 @@ Route::get('/', function () {
 Route::get('/instance', function () {
     return response()->json([
         'hostname' => gethostname(),
+        'client_ip' => request()->ip(),
     ]);
 });
