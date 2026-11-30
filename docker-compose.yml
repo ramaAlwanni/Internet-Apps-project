@@ -173,6 +173,7 @@ services:
       DB_WRITE_HOST: "${DB_WRITE_HOST:-mysql-primary}"
       DB_READ_HOST: "${DB_READ_HOST:-mysql-replica}"
       DB_PORT: "3306"
+      LOG_STACK: stderr
       DB_DATABASE: "${DB_DATABASE:-internet_apps}"
       DB_USERNAME: "${DB_USERNAME:-internet_apps}"
       DB_PASSWORD: "${DB_PASSWORD:-local_dev_password}"
@@ -306,6 +307,7 @@ services:
     environment:
       APP_ENV: "${APP_ENV:-local}"
       DB_CONNECTION: mysql
+      LOG_STACK: stderr
       DB_HOST: mysql-primary
       DB_WRITE_HOST: mysql-primary
       DB_READ_HOST: "${DB_READ_HOST:-mysql-replica}"
