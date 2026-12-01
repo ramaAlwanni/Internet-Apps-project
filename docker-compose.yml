@@ -146,6 +146,7 @@ services:
       INVENTORY_STALE_CLEANUP_BATCH_SIZE: "${INVENTORY_STALE_CLEANUP_BATCH_SIZE:-200}"
     ports:
       - "${GRPC_FORWARD_PORT:-9090}:9090"
+      - "${INVENTORY_HTTP_FORWARD_PORT:-8081}:8081"
     depends_on:
       inventory-db:
         condition: service_healthy
@@ -274,13 +275,16 @@ services:
       - app-network
     depends_on:
       - backend
-
   rabbitmq:
-    image: rabbitmq:3-management-alpine
+    build:
+      context: ./docker/rabbitmq
+      dockerfile: Dockerfile
+    image: internet-apps-rabbitmq:local
     container_name: internet-apps-rabbitmq
     ports:
       - "${RABBITMQ_FORWARD_PORT:-5672}:5672"
       - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+      - "${RABBITMQ_METRICS_PORT:-15692}:15692"
     environment:
       RABBITMQ_DEFAULT_USER: "${RABBITMQ_USER:-guest}"
       RABBITMQ_DEFAULT_PASS: "${RABBITMQ_PASSWORD:-guest}"
@@ -338,7 +342,6 @@ services:
     restart: unless-stopped
     networks:
       - app-network
-
   order-email-outbox-publisher:
     image: internet-apps-backend:local
     container_name: internet-apps-order-email-outbox-publisher
@@ -394,12 +397,60 @@ services:
     networks:
       - app-network
 
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: internet-apps-prometheus
+
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+
+    ports:
+      - "${PROMETHEUS_FORWARD_PORT:-9091}:9090"
+
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus_data:/prometheus
+
+    depends_on:
+      - backend
+      - inventory-service
+      - rabbitmq
+
+    networks:
+      - app-network
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    container_name: internet-apps-grafana
+
+    ports:
+      - "${GRAFANA_FORWARD_PORT:-3000}:3000"
+
+    environment:
+      GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-change-me-now}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+    depends_on:
+      - prometheus
+
+    networks:
+      - app-network
+
 volumes:
   mysql_primary_data:
   mysql_replica_data:
   inventory_mysql_data:
   product_images:
   rabbitmq_data:
+  prometheus_data:
+  grafana_data:
 
 networks:
   app-network:

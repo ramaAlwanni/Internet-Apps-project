@@ -16,7 +16,7 @@ use Modules\Order\Exceptions\InsufficientStockException;
 use Modules\Order\Models\Order;
 use Modules\Order\Events\OrderCreatedEvent;
 use Modules\Order\Events\OrderStatusUpdatedEvent;
-
+use App\Support\CorrelationId;
 class OrderService
 {
     public function __construct(
@@ -155,6 +155,7 @@ class OrderService
                         'user_name' => $user['name'],
                         'total_price' => $order->total_amount,
                         'items' => $orderItems,
+                        'correlation_id' => CorrelationId::value(),
                     ],
                     'status' => 'pending',
                     'available_at' => now(),

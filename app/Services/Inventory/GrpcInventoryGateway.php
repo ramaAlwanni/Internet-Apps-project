@@ -15,7 +15,8 @@ use Inventory\StockRequest;
 use Inventory\StockResponse;
 use RuntimeException;
 use Throwable;
-
+use App\Support\CorrelationId;
+use App\Observability\Metrics;
 class GrpcInventoryGateway implements InventoryGateway
 {
     private const DEFAULT_TIMEOUT_SECONDS = 5.0;
@@ -130,75 +131,107 @@ class GrpcInventoryGateway implements InventoryGateway
         return $request;
     }
 
-    private function call(string $method, object $request, string $responseClass): object
-    {
-        if (!extension_loaded('grpc')) {
-            throw new InventoryUnavailableException(
-                'Inventory service is unavailable because the PHP gRPC extension is not installed. Please contact the administrator.',
-                new RuntimeException(
-                    'The PHP gRPC extension is required to use the inventory service.'
-                )
-            );
-        }
-
-        $host = config('order.grpc_inventory_host', '127.0.0.1:9090');
-        $timeoutMicroseconds = $this->timeoutMicroseconds();
-
-        try {
-            $client = new InventoryServiceClient($host, [
-                'credentials' => ChannelCredentials::createInsecure(),
-            ]);
-            [$response, $status] = $client->{$method}(
-                $request,
-                [],
-                ['timeout' => $timeoutMicroseconds]
-            )->wait();
-        } catch (Throwable $exception) {
-            Log::error('Inventory gRPC request threw an exception.', [
-                'method' => $method,
-                'host' => $host,
-                'timeout_seconds' => $this->timeoutSeconds(),
-                'exception' => $exception,
-            ]);
-
-            throw new InventoryUnavailableException(
-                InventoryUnavailableException::DEFAULT_MESSAGE,
-                $exception
-            );
-        }
-
-        if ($status->code !== 0) {
-            Log::warning('Inventory gRPC request failed.', [
-                'method' => $method,
-                'host' => $host,
-                'status_code' => $status->code,
-                'status_details' => $status->details,
-            ]);
-
-            throw new InventoryUnavailableException(
-                $this->unavailableMessage((int) $status->code),
-                new RuntimeException(
-                    "Inventory gRPC request failed ({$status->code}): "
-                    . ($status->details ?: 'Unknown error')
-                )
-            );
-        }
-
-        if (!$response instanceof $responseClass) {
-            Log::error('Inventory gRPC method returned an invalid response.', [
-                'method' => $method,
-                'expected' => $responseClass,
-                'received' => get_debug_type($response),
-            ]);
-
-            throw new InventoryUnavailableException(
-                InventoryUnavailableException::DEFAULT_MESSAGE
-            );
-        }
-
-        return $response;
+   private function call(string $method, object $request, string $responseClass): object
+{
+    if (!extension_loaded('grpc')) {
+        throw new InventoryUnavailableException(
+            'Inventory service is unavailable because the PHP gRPC extension is not installed. Please contact the administrator.',
+            new RuntimeException(
+                'The PHP gRPC extension is required to use the inventory service.'
+            )
+        );
     }
 
+    $host = config('order.grpc_inventory_host', '127.0.0.1:9090');
+    $timeoutMicroseconds = $this->timeoutMicroseconds();
+
+    $grpcStarted = hrtime(true);
+    $result = 'exception';
+
+    try {
+        $client = new InventoryServiceClient($host, [
+            'credentials' => ChannelCredentials::createInsecure(),
+        ]);
+
+        $metadata = [
+            'x-correlation-id' => [
+                CorrelationId::value(),
+            ],
+        ];
+
+        [$response, $status] = $client->{$method}(
+            $request,
+            $metadata,
+            ['timeout' => $timeoutMicroseconds]
+        )->wait();
+
+        $result = $status->code === 0
+            ? 'success'
+            : 'grpc_error';
+    } catch (Throwable $exception) {
+        Log::error('Inventory gRPC request threw an exception.', [
+            'event' => 'inventory.grpc.exception',
+            'method' => $method,
+            'timeout_seconds' => $this->timeoutSeconds(),
+            'correlation_id' => CorrelationId::value(),
+            'exception_class' => get_class($exception),
+            'error' => $exception->getMessage(),
+        ]);
+
+        throw new InventoryUnavailableException(
+            InventoryUnavailableException::DEFAULT_MESSAGE,
+            $exception
+        );
+    } finally {
+        try {
+            Metrics::incrementGrpc(
+                $method,
+                $result,
+                (hrtime(true) - $grpcStarted) / 1_000_000_000
+            );
+        } catch (Throwable $metricsException) {
+            Log::warning('Could not record inventory gRPC metric.', [
+                'event' => 'observability.metric_failed',
+                'method' => $method,
+                'error' => $metricsException->getMessage(),
+            ]);
+        }
+    }
+
+    if ($status->code !== 0) {
+        Log::warning('Inventory gRPC request failed.', [
+            'event' => 'inventory.grpc.failed',
+            'method' => $method,
+            'status_code' => $status->code,
+            'status_details' => $status->details,
+            'correlation_id' => CorrelationId::value(),
+        ]);
+
+        throw new InventoryUnavailableException(
+            $this->unavailableMessage((int) $status->code),
+            new RuntimeException(
+                "Inventory gRPC request failed ({$status->code}): "
+                . ($status->details ?: 'Unknown error')
+            )
+        );
+    }
+
+    if (!$response instanceof $responseClass) {
+        Log::error('Inventory gRPC method returned an invalid response.', [
+            'event' => 'inventory.grpc.invalid_response',
+            'method' => $method,
+            'expected' => $responseClass,
+            'received' => get_debug_type($response),
+            'correlation_id' => CorrelationId::value(),
+        ]);
+
+        throw new InventoryUnavailableException(
+            InventoryUnavailableException::DEFAULT_MESSAGE
+        );
+    }
+
+    return $response;
+}
     private function timeoutSeconds(): float
     {
         return max(
