@@ -27,7 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->append(\Illuminate\Http\Middleware\HandleCors::class);
         $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
         $middleware->append(\App\Http\Middleware\BackendInstanceHeader::class);
-
+        $middleware->append(\App\Http\Middleware\ObservabilityMiddleware::class);
         
 
         /**

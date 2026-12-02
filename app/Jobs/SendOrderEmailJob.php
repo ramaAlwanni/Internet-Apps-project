@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\DB;
 use Throwable;
-
+use App\Support\CorrelationId;
 class SendOrderEmailJob implements ShouldQueue
 {
     use Queueable;
@@ -50,129 +50,165 @@ class SendOrderEmailJob implements ShouldQueue
         Log::info('Order confirmation email sent successfully. Order ID: ' . $this->orderData['order_id']);
     }*/
         // raghad
- public function handle(): void
+public function handle(): void
 {
     $orderId = (int) ($this->orderData['order_id'] ?? 0);
+
+    $correlationId = CorrelationId::start(
+        $this->orderData['correlation_id'] ?? null
+    );
+
     $workerName = gethostname() ?: 'unknown-worker';
 
-    if ($orderId <= 0) {
-        throw new \InvalidArgumentException('Invalid order ID.');
-    }
-
-    /*
-     * محاولة حجز الطلب.
-     * بسبب unique(order_id)، عامل واحد فقط ينجح.
-     */
-    $claimed = DB::table('sent_order_emails')->insertOrIgnore([
-        'order_id' => $orderId,
-        'status' => 'sending',
-        'claimed_at' => now(),
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]) === 1;
-
-    if (!$claimed) {
-    $row = DB::table('sent_order_emails')
-        ->useWritePdo()
-        ->where('order_id', $orderId)
-        ->first();
-
-    // أُرسل سابقاً: نتخطى بلا بريد ثانٍ
-    if ($row && $row->status === 'sent') {
-        Log::info("Email for Order #{$orderId} already sent, skipping.", [
-            'order_id' => $orderId,
-            'worker' => $workerName,
-        ]);
-        return;
-    }
-
-    // محجوز "sending": إن مضت 60 ثانية فالعامل الأول مات، فنأخذ دوره
-    $tookOver = DB::table('sent_order_emails')
-        ->where('order_id', $orderId)
-        ->where('status', 'sending')
-        ->where('claimed_at', '<', now()->subSeconds(60))
-        ->update(['claimed_at' => now(), 'updated_at' => now()]);
-
-    if ($tookOver === 0) {
-        // عامل آخر يرسله الآن وما زال حياً: لا نرسل نسخة ثانية
-        // ولا نؤكد الاستلام، بل نعيد المحاولة لاحقاً
-        throw new \RuntimeException("Email for Order #{$orderId} is being sent by another worker.");
-    }
-
-    Log::warning("Taking over stale email claim for Order #{$orderId}.", [
-        'order_id' => $orderId,
+    Log::withContext([
+        'service' => 'rabbitmq-worker',
         'worker' => $workerName,
-    ]);
-}
-
-    Log::info("Processing email for Order #{$orderId}.", [
         'order_id' => $orderId,
-        'worker' => $workerName,
+        'correlation_id' => $correlationId,
     ]);
-    // dlq
-   // sleep(15);
 
     try {
+        if ($orderId <= 0) {
+            throw new \InvalidArgumentException('Invalid order ID.');
+        }
+
         /*
-         * هذا هو مكان الإرسال الوحيد في الـJob.
+         * محاولة حجز الطلب للمعالجة.
+         * بسبب unique(order_id)، عامل واحد فقط يستطيع النجاح.
          */
-        Mail::to($this->orderData['user_email'])
-            ->send(new OrderConfirmationMail($this->orderData));
-    } catch (\Throwable $exception) {
+        $claimed = DB::table('sent_order_emails')->insertOrIgnore([
+            'order_id' => $orderId,
+            'status' => 'sending',
+            'claimed_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]) === 1;
+
+        if (!$claimed) {
+            $row = DB::table('sent_order_emails')
+                ->useWritePdo()
+                ->where('order_id', $orderId)
+                ->first();
+
+            /*
+             * إذا كان البريد أُرسل سابقًا، نتخطى الرسالة
+             * حتى لا يتم إرسال البريد مرتين.
+             */
+            if ($row && $row->status === 'sent') {
+                Log::info('email.skipped_already_sent');
+
+                return;
+            }
+
+            /*
+             * إذا كان هناك عامل آخر يرسل البريد حاليًا،
+             * نعيد المحاولة لاحقًا.
+             */
+            $tookOver = DB::table('sent_order_emails')
+                ->where('order_id', $orderId)
+                ->where('status', 'sending')
+                ->where('claimed_at', '<', now()->subSeconds(60))
+                ->update([
+                    'claimed_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+            if ($tookOver === 0) {
+                Log::warning('email.processing_by_another_worker');
+
+                throw new \RuntimeException(
+                    "Email for Order #{$orderId} is being sent by another worker."
+                );
+            }
+
+            Log::warning('email.stale_claim_taken_over');
+        }
+
+        Log::info('email.processing_started');
+
+        try {
+            /*
+             * مكان إرسال البريد الوحيد.
+             */
+            Mail::to($this->orderData['user_email'])
+                ->send(new OrderConfirmationMail($this->orderData));
+        } catch (\Throwable $exception) {
+            /*
+             * حذف الحجز حتى تسمح إعادة المحاولة بإرسال البريد.
+             */
+            DB::table('sent_order_emails')
+                ->where('order_id', $orderId)
+                ->where('status', 'sending')
+                ->delete();
+
+            Log::error('email.sending_failed', [
+                'exception_class' => get_class($exception),
+                'error' => $exception->getMessage(),
+            ]);
+
+            throw $exception;
+        }
+
         /*
-         * إذا فشل SMTP، نزيل الحجز حتى تسمح إعادة المحاولة
-         * بإرسال البريد.
+         * نغيّر الحالة إلى sent فقط بعد نجاح الإرسال.
          */
         DB::table('sent_order_emails')
             ->where('order_id', $orderId)
             ->where('status', 'sending')
-            ->delete();
+            ->update([
+                'status' => 'sent',
+                'sent_at' => now(),
+                'updated_at' => now(),
+            ]);
 
-        Log::error("Email for Order #{$orderId} failed.", [
-            'order_id' => $orderId,
-            'worker' => $workerName,
+        Log::info('email.sent_successfully');
+    } finally {
+        /*
+         * مهم جدًا لأن Worker عملية طويلة التشغيل.
+         * يجب ألا ينتقل Correlation ID إلى Job آخر.
+         */
+        CorrelationId::clear();
+        Log::withoutContext();
+    }
+}
+
+public function failed(Throwable $exception): void
+{
+    $orderId = (int) ($this->orderData['order_id'] ?? 0);
+
+    $correlationId = $this->orderData['correlation_id']
+        ?? CorrelationId::value();
+
+    Log::withContext([
+        'service' => 'rabbitmq-worker',
+        'order_id' => $orderId,
+        'correlation_id' => $correlationId,
+    ]);
+
+    try {
+        Log::critical('email.moved_to_parking_lot', [
+            'exception_class' => get_class($exception),
             'error' => $exception->getMessage(),
         ]);
 
-        throw $exception;
-    }
+        $developerEmail = env('DEVELOPER_ALERT_EMAIL');
 
-    /*
-     * نصل إلى sent فقط بعد نجاح Mail::send.
-     */
-    DB::table('sent_order_emails')
-        ->where('order_id', $orderId)
-        ->where('status', 'sending')
-        ->update([
-            'status' => 'sent',
-            'sent_at' => now(),
-            'updated_at' => now(),
-        ]);
+        if (!$developerEmail) {
+            Log::warning('developer_alert_email_not_configured');
 
-    Log::info("Email for Order #{$orderId} sent successfully.", [
-        'order_id' => $orderId,
-        'worker' => $workerName,
-    ]);
-}
+            return;
+        }
 
-
-    public function failed(Throwable $exception): void
-    {
-        $orderId = $this->orderData['order_id'] ?? 'Unknown';
-        $displayName = self::class;
-        $errorMessage = $exception->getMessage();
-
-        Log::critical("PARKING LOT ALERT: Order #{$orderId} reached the Parking Lot. Reason: {$errorMessage}");
-
-       // $developerEmail = env('DEVELOPER_ALERT_EMAIL', 'ramaalwanni83@gmail.com');
-       $developerEmail = env('DEVELOPER_ALERT_EMAIL');
-
-if (!$developerEmail) {
-    Log::warning('DEVELOPER_ALERT_EMAIL is not configured.');
-    return;
-}
         Mail::to($developerEmail)->send(
-            new ParkingLotAlertMail($orderId, $displayName, $errorMessage)
+            new ParkingLotAlertMail(
+                $orderId,
+                self::class,
+                $exception->getMessage()
+            )
         );
+    } finally {
+        CorrelationId::clear();
+        Log::withoutContext();
     }
+}
 }
