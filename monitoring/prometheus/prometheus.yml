@@ -8,11 +8,36 @@ rule_files:
 scrape_configs:
   - job_name: laravel
     metrics_path: /api/metrics
-    static_configs:
-      - targets: ['backend:80']
-        labels:
-          service: laravel-api
 
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+
+    relabel_configs:
+      - source_labels:
+          - __meta_docker_container_label_com_docker_compose_service
+        regex: backend
+        action: keep
+
+      - source_labels:
+          - __meta_docker_port_private
+        regex: "80"
+        action: keep
+
+      - source_labels:
+          - __meta_docker_network_ip
+        regex: "(.+)"
+        replacement: "$1:80"
+        target_label: __address__
+
+      - source_labels:
+          - __meta_docker_container_name
+        regex: "/(.+)"
+        replacement: "$1"
+        target_label: instance
+
+      - target_label: service
+        replacement: laravel-api
   - job_name: inventory-service
     metrics_path: /actuator/prometheus
     static_configs:
