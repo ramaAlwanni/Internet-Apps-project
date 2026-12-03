@@ -1,0 +1,186 @@
+﻿Internet Apps Observability Report
+Generated: 2026-12-03T13:30:57
+Order ID: 100765
+Correlation ID: ddb7b069-f836-419d-960b-c6e7c9eb5e68
+Backend instance from browser: 03fdd34138c3
+
+--- docker compose ps ---
+NAME                                         IMAGE                                                                     COMMAND                  SERVICE                        CREATED             STATUS                       PORTS
+internet-apps-grafana                        grafana/grafana:12.1.0                                                    "/run.sh"                grafana                        17 hours ago        Up 17 hours                  0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp
+internet-apps-order-email-outbox-publisher   sha256:9c19fe0c76702830a94fe7d759404333c79a1bc0cc701e0b084c03e420f82acd   "docker-php-entrypoiظخ"   order-email-outbox-publisher   17 hours ago        Up 17 hours                  80/tcp, 9000/tcp
+internet-apps-project-backend-1              internet-apps-backend:local                                               "docker-php-entrypoiظخ"   backend                        17 hours ago        Up 17 hours (healthy)        80/tcp, 9000/tcp
+internet-apps-project-backend-2              internet-apps-backend:local                                               "docker-php-entrypoiظخ"   backend                        About an hour ago   Up About an hour (healthy)   80/tcp, 9000/tcp
+internet-apps-project-backend-3              internet-apps-backend:local                                               "docker-php-entrypoiظخ"   backend                        About an hour ago   Up About an hour (healthy)   80/tcp, 9000/tcp
+internet-apps-project-frontend-1             internet-apps-project-frontend                                            "docker-entrypoint.sظخ"   frontend                       4 days ago          Up 23 hours                  0.0.0.0:5173->5173/tcp, [::]:5173->5173/tcp
+internet-apps-project-inventory-db-1         mysql:8.4                                                                 "docker-entrypoint.sظخ"   inventory-db                   4 days ago          Up 23 hours (healthy)        3306/tcp, 33060/tcp
+internet-apps-project-inventory-service-1    internet-apps-inventory:local                                             "java -jar /app/inveظخ"   inventory-service              16 hours ago        Up About an hour (healthy)   0.0.0.0:8081->8081/tcp, [::]:8081->8081/tcp, 0.0.0.0:9090->9090/tcp, [::]:9090->9090/tcp
+internet-apps-project-loadbalancer-1         nginx:1.28-alpine                                                         "/docker-entrypoint.ظخ"   loadbalancer                   17 hours ago        Up 17 hours                  0.0.0.0:8080->80/tcp, [::]:8080->80/tcp
+internet-apps-project-mysql-primary-1        internet-apps-mysql:local                                                 "docker-entrypoint.sظخ"   mysql-primary                  4 days ago          Up 23 hours (healthy)        0.0.0.0:3307->3306/tcp, [::]:3307->3306/tcp
+internet-apps-project-mysql-replica-1        internet-apps-mysql:local                                                 "docker-entrypoint.sظخ"   mysql-replica                  4 days ago          Up 23 hours (healthy)        3306/tcp, 33060/tcp
+internet-apps-project-rabbitmq-worker-1      sha256:9c19fe0c76702830a94fe7d759404333c79a1bc0cc701e0b084c03e420f82acd   "docker-php-entrypoiظخ"   rabbitmq-worker                17 hours ago        Up 2 hours                   80/tcp, 9000/tcp
+internet-apps-project-rabbitmq-worker-2      internet-apps-backend:local                                               "docker-php-entrypoiظخ"   rabbitmq-worker                4 hours ago         Up 2 hours                   80/tcp, 9000/tcp
+internet-apps-project-rabbitmq-worker-3      internet-apps-backend:local                                               "docker-php-entrypoiظخ"   rabbitmq-worker                4 hours ago         Up 2 hours                   80/tcp, 9000/tcp
+internet-apps-project-redis-1                redis:7-alpine                                                            "docker-entrypoint.sظخ"   redis                          4 days ago          Up 23 hours (healthy)        6379/tcp
+internet-apps-prometheus                     prom/prometheus:v3.5.0                                                    "/bin/prometheus --cظخ"   prometheus                     17 hours ago        Up 15 hours                  0.0.0.0:9091->9090/tcp, [::]:9091->9090/tcp
+internet-apps-rabbitmq                       internet-apps-rabbitmq:local                                              "docker-entrypoint.sظخ"   rabbitmq                       17 hours ago        Up 17 hours (healthy)        0.0.0.0:5672->5672/tcp, [::]:5672->5672/tcp, 0.0.0.0:15672->15672/tcp, [::]:15672->15672/tcp, 0.0.0.0:15692->15692/tcp, [::]:15692->15692/tcp
+laravel_reverb                               sha256:9c19fe0c76702830a94fe7d759404333c79a1bc0cc701e0b084c03e420f82acd   "docker-php-entrypoiظخ"   reverb                         17 hours ago        Up 17 hours                  0.0.0.0:6001->6001/tcp, [::]:6001->6001/tcp
+
+
+--- Prometheus up query ---
+[
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "component":  "queues",
+                       "instance":  "rabbitmq:15692",
+                       "job":  "rabbitmq-queues",
+                       "service":  "rabbitmq"
+                   },
+        "value":  [
+                      1796293858.695,
+                      "1"
+                  ]
+    },
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "instance":  "rabbitmq:15692",
+                       "job":  "rabbitmq",
+                       "service":  "rabbitmq"
+                   },
+        "value":  [
+                      1796293858.695,
+                      "1"
+                  ]
+    },
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "instance":  "inventory-service:8081",
+                       "job":  "inventory-service",
+                       "service":  "inventory-service"
+                   },
+        "value":  [
+                      1796293858.695,
+                      "1"
+                  ]
+    },
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "instance":  "172.18.0.12:80",
+                       "job":  "laravel",
+                       "service":  "laravel-api"
+                   },
+        "value":  [
+                      1796293858.695,
+                      "1"
+                  ]
+    },
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "instance":  "172.18.0.18:80",
+                       "job":  "laravel",
+                       "service":  "laravel-api"
+                   },
+        "value":  [
+                      1796293858.695,
+                      "1"
+                  ]
+    },
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "instance":  "172.18.0.17:80",
+                       "job":  "laravel",
+                       "service":  "laravel-api"
+                   },
+        "value":  [
+                      1796293858.695,
+                      "1"
+                  ]
+    }
+]
+Laravel metrics endpoint status: 200
+
+--- RabbitMQ queues ---
+Timeout: 60.0 seconds ...
+Listing queues for vhost / ...
+name	consumers	messages	messages_ready	messages_unacknowledged
+order_emails_queue	3	0	0	0
+order_emails_dlq	0	165	165	0
+order_emails_parking_lot	0	0	0	0
+
+
+--- Detailed queue metric ---
+rabbitmq_detailed_queue_messages_ready{vhost="/",queue="order_emails_queue"} 0
+
+--- Outbox lookup ---
+array:10 [
+  "id" => 738
+  "order_id" => 100765
+  "payload" => array:6 [
+    "items" => array:1 [
+      0 => array:5 [
+        "quantity" => 1
+        "subtotal" => 100
+        "product_id" => 10005
+        "unit_price" => 100
+        "product_name" => "clothes_raghad"
+      ]
+    ]
+    "order_id" => 100765
+    "user_name" => "raghad nassar"
+    "user_email" => "raghadnassar0123@gmail.com"
+    "total_price" => "100.00"
+    "correlation_id" => "ddb7b069-f836-419d-960b-c6e7c9eb5e68"
+  ]
+  "status" => "published"
+  "attempts" => 1
+  "last_error" => null
+  "available_at" => "2026-12-03T09:32:41.000000Z"
+  "published_at" => "2026-12-03T09:32:46.000000Z"
+  "created_at" => "2026-12-03T09:32:41.000000Z"
+  "updated_at" => "2026-12-03T09:32:46.000000Z"
+] // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:2
+
+
+--- Matching logs for Correlation ID ---
+
+rabbitmq-worker-1  | {"message":"email.processing_started","context":{"service":"rabbitmq-worker","worker":"5e468927eb0f","order_
+id":100765,"correlation_id":"ddb7b069-f836-419d-960b-c6e7c9eb5e68"},"level":200,"level_name":"INFO","channel":"local","datetime":
+"2026-12-03T09:32:54.355443+00:00","extra":{}}
+rabbitmq-worker-1  | {"message":"email.sending_failed","context":{"service":"rabbitmq-worker","worker":"5e468927eb0f","order_id":
+100765,"correlation_id":"ddb7b069-f836-419d-960b-c6e7c9eb5e68","exception_class":"Symfony\\Component\\Mailer\\Exception\\Unexpect
+edResponseException","error":"Expected response code \"354\" but got code \"550\", with message \"550-5.4.5 Daily user sending 
+limit exceeded. For more information on Gmail\r\n550-5.4.5 sending limits go to\r\n550 5.4.5  
+https://support.google.com/a/answer/166852 a640c23a62f3a-c513b03723bsm1416432766b.87 - 
+gsmtp\"."},"level":400,"level_name":"ERROR","channel":"local","datetime":"2026-12-03T09:32:56.415282+00:00","extra":{}}
+rabbitmq-worker-3                           | {"message":"email.processing_started","context":{"service":"rabbitmq-worker","worke
+r":"32a6b32869ce","order_id":100765,"correlation_id":"ddb7b069-f836-419d-960b-c6e7c9eb5e68"},"level":200,"level_name":"INFO","cha
+nnel":"local","datetime":"2026-12-03T09:32:48.927038+00:00","extra":{}}
+rabbitmq-worker-3                           | {"message":"email.sending_failed","context":{"service":"rabbitmq-worker","worker":"
+32a6b32869ce","order_id":100765,"correlation_id":"ddb7b069-f836-419d-960b-c6e7c9eb5e68","exception_class":"Symfony\\Component\\Ma
+iler\\Exception\\UnexpectedResponseException","error":"Expected response code \"354\" but got code \"550\", with message 
+\"550-5.4.5 Daily user sending limit exceeded. For more information on Gmail\r\n550-5.4.5 sending limits go to\r\n550 5.4.5  
+https://support.google.com/a/answer/166852 4fb4d7f45d1cf-6ba7b9570e9sm15600141a12.36 - 
+gsmtp\"."},"level":400,"level_name":"ERROR","channel":"local","datetime":"2026-12-03T09:32:52.469129+00:00","extra":{}}
+rabbitmq-worker-2                           | {"message":"email.processing_started","context":{"service":"rabbitmq-worker","worke
+r":"2063c95cc954","order_id":100765,"correlation_id":"ddb7b069-f836-419d-960b-c6e7c9eb5e68"},"level":200,"level_name":"INFO","cha
+nnel":"local","datetime":"2026-12-03T09:33:01.048395+00:00","extra":{}}
+rabbitmq-worker-2                           | {"message":"email.sending_failed","context":{"service":"rabbitmq-worker","worker":"
+2063c95cc954","order_id":100765,"correlation_id":"ddb7b069-f836-419d-960b-c6e7c9eb5e68","exception_class":"Symfony\\Component\\Ma
+iler\\Exception\\UnexpectedResponseException","error":"Expected response code \"354\" but got code \"550\", with message 
+\"550-5.4.5 Daily user sending limit exceeded. For more information on Gmail\r\n550-5.4.5 sending limits go to\r\n550 5.4.5  
+https://support.google.com/a/answer/166852 4fb4d7f45d1cf-6bbf778adacsm4072356a12.19 - 
+gsmtp\"."},"level":400,"level_name":"ERROR","channel":"local","datetime":"2026-12-03T09:33:03.438083+00:00","extra":{}}
+rabbitmq-worker-2                           | {"message":"email.moved_to_parking_lot","context":{"service":"rabbitmq-worker","ord
+er_id":100765,"correlation_id":"ddb7b069-f836-419d-960b-c6e7c9eb5e68","exception_class":"Symfony\\Component\\Mailer\\Exception\\U
+nexpectedResponseException","error":"Expected response code \"354\" but got code \"550\", with message \"550-5.4.5 Daily user 
+sending limit exceeded. For more information on Gmail\r\n550-5.4.5 sending limits go to\r\n550 5.4.5  
+https://support.google.com/a/answer/166852 4fb4d7f45d1cf-6bbf778adacsm4072356a12.19 - 
+gsmtp\"."},"level":500,"level_name":"CRITICAL","channel":"local","datetime":"2026-12-03T09:33:03.442902+00:00","extra":{}}
+
+
+

@@ -8,10 +8,16 @@ rule_files:
 scrape_configs:
   - job_name: laravel
     metrics_path: /api/metrics
-    static_configs:
-      - targets: ['backend:80']
-        labels:
-          service: laravel-api
+    dns_sd_configs:
+      - names:
+          - backend
+        type: A
+        port: 80
+        refresh_interval: 5s
+    relabel_configs:
+      - source_labels: [__meta_dns_name]
+        target_label: service
+        replacement: laravel-api
 
   - job_name: inventory-service
     metrics_path: /actuator/prometheus
@@ -26,13 +32,14 @@ scrape_configs:
       - targets: ['rabbitmq:15692']
         labels:
           service: rabbitmq
+
   - job_name: rabbitmq-queues
     metrics_path: /metrics/detailed
     params:
       family:
         - queue_coarse_metrics
       queue:
-        - ^order_emails_queue$
+        - "^(order_emails_queue|order_emails_dlq|order_emails_parking_lot)$"
     static_configs:
       - targets:
           - rabbitmq:15692

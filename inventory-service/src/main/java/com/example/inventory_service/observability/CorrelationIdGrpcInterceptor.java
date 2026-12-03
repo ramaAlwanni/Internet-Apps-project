@@ -8,11 +8,16 @@ import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
 import org.slf4j.MDC;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.UUID;
 
 public final class CorrelationIdGrpcInterceptor
         implements ServerInterceptor {
+                //raghad
+        private static final Logger log =
+        LoggerFactory.getLogger(CorrelationIdGrpcInterceptor.class);
 
     public static final Metadata.Key<String> CORRELATION_ID_HEADER =
             Metadata.Key.of(
@@ -37,6 +42,12 @@ public final class CorrelationIdGrpcInterceptor
                         || receivedCorrelationId.isBlank()
                 ? UUID.randomUUID().toString()
                 : receivedCorrelationId;
+         //raghad 
+         log.info(
+        "inventory.grpc_request_received method={} correlation_id={}",
+        call.getMethodDescriptor().getFullMethodName(),
+        correlationId
+);
 
         Context context = Context.current().withValue(
                 CORRELATION_ID_CONTEXT,
