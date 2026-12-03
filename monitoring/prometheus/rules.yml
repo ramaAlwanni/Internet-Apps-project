@@ -2,7 +2,13 @@ groups:
   - name: internet-apps
     rules:
       - alert: OrderEmailQueueHigh
-        expr: rabbitmq_queue_messages_ready{queue="order_emails_queue"} > 20
+        expr: |
+          max(
+            rabbitmq_detailed_queue_messages_ready{
+              job="rabbitmq-queues",
+              queue="order_emails_queue"
+            }
+          ) > 20
         for: 2m
         labels:
           severity: warning
@@ -30,3 +36,12 @@ groups:
           severity: critical
         annotations:
           summary: Inventory service is down
+
+      - alert: LaravelBackendDown
+        expr: up{job="laravel"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Laravel backend replica is down
+          description: Prometheus cannot scrape one Laravel backend replica.    

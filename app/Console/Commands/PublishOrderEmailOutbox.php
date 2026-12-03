@@ -45,7 +45,7 @@ class PublishOrderEmailOutbox extends Command
 
                     $this->info("Published email for Order #{$row->order_id}");
                 } catch (Throwable $exception) {
-                    // تأخير تصاعدي بحد أقصى 60 ثانية (5، 10، 20، 40، 60...)
+                    
                     $delay = min(60, 5 * (2 ** min($row->attempts, 4)));
 
                     $row->update([

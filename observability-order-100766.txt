@@ -1,0 +1,159 @@
+﻿Internet Apps Observability Report
+Generated: 2026-12-04T01:23:23
+Order ID: 100766
+Correlation ID: 6a863128-a3d1-41f0-a0db-47f904f7fdd7
+Backend instance from browser: f37440683f97
+
+--- docker compose ps ---
+NAME                                         IMAGE                                                                     COMMAND                  SERVICE                        CREATED         STATUS                   PORTS
+internet-apps-grafana                        grafana/grafana:12.1.0                                                    "/run.sh"                grafana                        29 hours ago    Up 29 hours              0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp
+internet-apps-order-email-outbox-publisher   sha256:9c19fe0c76702830a94fe7d759404333c79a1bc0cc701e0b084c03e420f82acd   "docker-php-entrypoiظخ"   order-email-outbox-publisher   29 hours ago    Up 29 hours              80/tcp, 9000/tcp
+internet-apps-project-backend-1              internet-apps-backend:local                                               "docker-php-entrypoiظخ"   backend                        29 hours ago    Up 29 hours (healthy)    80/tcp, 9000/tcp
+internet-apps-project-backend-2              internet-apps-backend:local                                               "docker-php-entrypoiظخ"   backend                        13 hours ago    Up 13 hours (healthy)    80/tcp, 9000/tcp
+internet-apps-project-backend-3              internet-apps-backend:local                                               "docker-php-entrypoiظخ"   backend                        13 hours ago    Up 13 hours (healthy)    80/tcp, 9000/tcp
+internet-apps-project-frontend-1             internet-apps-project-frontend                                            "docker-entrypoint.sظخ"   frontend                       5 days ago      Up 35 hours              0.0.0.0:5173->5173/tcp, [::]:5173->5173/tcp
+internet-apps-project-inventory-db-1         mysql:8.4                                                                 "docker-entrypoint.sظخ"   inventory-db                   5 days ago      Up 35 hours (healthy)    3306/tcp, 33060/tcp
+internet-apps-project-inventory-service-1    internet-apps-inventory:local                                             "java -jar /app/inveظخ"   inventory-service              3 minutes ago   Up 3 minutes (healthy)   0.0.0.0:8081->8081/tcp, [::]:8081->8081/tcp, 0.0.0.0:9090->9090/tcp, [::]:9090->9090/tcp
+internet-apps-project-loadbalancer-1         nginx:1.28-alpine                                                         "/docker-entrypoint.ظخ"   loadbalancer                   29 hours ago    Up 29 hours              0.0.0.0:8080->80/tcp, [::]:8080->80/tcp
+internet-apps-project-mysql-primary-1        internet-apps-mysql:local                                                 "docker-entrypoint.sظخ"   mysql-primary                  5 days ago      Up 35 hours (healthy)    0.0.0.0:3307->3306/tcp, [::]:3307->3306/tcp
+internet-apps-project-mysql-replica-1        internet-apps-mysql:local                                                 "docker-entrypoint.sظخ"   mysql-replica                  5 days ago      Up 35 hours (healthy)    3306/tcp, 33060/tcp
+internet-apps-project-rabbitmq-worker-1      sha256:9c19fe0c76702830a94fe7d759404333c79a1bc0cc701e0b084c03e420f82acd   "docker-php-entrypoiظخ"   rabbitmq-worker                29 hours ago    Up 14 hours              80/tcp, 9000/tcp
+internet-apps-project-rabbitmq-worker-2      internet-apps-backend:local                                               "docker-php-entrypoiظخ"   rabbitmq-worker                16 hours ago    Up 14 hours              80/tcp, 9000/tcp
+internet-apps-project-rabbitmq-worker-3      internet-apps-backend:local                                               "docker-php-entrypoiظخ"   rabbitmq-worker                16 hours ago    Up 14 hours              80/tcp, 9000/tcp
+internet-apps-project-redis-1                redis:7-alpine                                                            "docker-entrypoint.sظخ"   redis                          5 days ago      Up 35 hours (healthy)    6379/tcp
+internet-apps-prometheus                     prom/prometheus:v3.5.0                                                    "/bin/prometheus --cظخ"   prometheus                     29 hours ago    Up 27 hours              0.0.0.0:9091->9090/tcp, [::]:9091->9090/tcp
+internet-apps-rabbitmq                       internet-apps-rabbitmq:local                                              "docker-entrypoint.sظخ"   rabbitmq                       29 hours ago    Up 29 hours (healthy)    0.0.0.0:5672->5672/tcp, [::]:5672->5672/tcp, 0.0.0.0:15672->15672/tcp, [::]:15672->15672/tcp, 0.0.0.0:15692->15692/tcp, [::]:15692->15692/tcp
+laravel_reverb                               sha256:9c19fe0c76702830a94fe7d759404333c79a1bc0cc701e0b084c03e420f82acd   "docker-php-entrypoiظخ"   reverb                         29 hours ago    Up 29 hours              0.0.0.0:6001->6001/tcp, [::]:6001->6001/tcp
+
+
+--- Prometheus up query ---
+[
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "component":  "queues",
+                       "instance":  "rabbitmq:15692",
+                       "job":  "rabbitmq-queues",
+                       "service":  "rabbitmq"
+                   },
+        "value":  [
+                      1796336605.033,
+                      "1"
+                  ]
+    },
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "instance":  "rabbitmq:15692",
+                       "job":  "rabbitmq",
+                       "service":  "rabbitmq"
+                   },
+        "value":  [
+                      1796336605.033,
+                      "1"
+                  ]
+    },
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "instance":  "inventory-service:8081",
+                       "job":  "inventory-service",
+                       "service":  "inventory-service"
+                   },
+        "value":  [
+                      1796336605.033,
+                      "1"
+                  ]
+    },
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "instance":  "172.18.0.12:80",
+                       "job":  "laravel",
+                       "service":  "laravel-api"
+                   },
+        "value":  [
+                      1796336605.033,
+                      "1"
+                  ]
+    },
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "instance":  "172.18.0.18:80",
+                       "job":  "laravel",
+                       "service":  "laravel-api"
+                   },
+        "value":  [
+                      1796336605.033,
+                      "1"
+                  ]
+    },
+    {
+        "metric":  {
+                       "__name__":  "up",
+                       "instance":  "172.18.0.17:80",
+                       "job":  "laravel",
+                       "service":  "laravel-api"
+                   },
+        "value":  [
+                      1796336605.033,
+                      "1"
+                  ]
+    }
+]
+Laravel metrics endpoint status: 200
+
+--- RabbitMQ queues ---
+Timeout: 60.0 seconds ...
+Listing queues for vhost / ...
+name	consumers	messages	messages_ready	messages_unacknowledged
+order_emails_queue	3	0	0	0
+order_emails_dlq	0	165	165	0
+order_emails_parking_lot	0	0	0	0
+
+
+--- Detailed queue metric ---
+rabbitmq_detailed_queue_messages_ready{vhost="/",queue="order_emails_queue"} 0
+
+--- Outbox lookup ---
+array:10 [
+  "id" => 739
+  "order_id" => 100766
+  "payload" => array:6 [
+    "items" => array:1 [
+      0 => array:5 [
+        "quantity" => 1
+        "subtotal" => 100
+        "product_id" => 10005
+        "unit_price" => 100
+        "product_name" => "clothes_raghad"
+      ]
+    ]
+    "order_id" => 100766
+    "user_name" => "raghad nassar"
+    "user_email" => "raghadnassar0123@gmail.com"
+    "total_price" => "100.00"
+    "correlation_id" => "6a863128-a3d1-41f0-a0db-47f904f7fdd7"
+  ]
+  "status" => "published"
+  "attempts" => 1
+  "last_error" => null
+  "available_at" => "2026-12-03T21:46:16.000000Z"
+  "published_at" => "2026-12-03T21:46:17.000000Z"
+  "created_at" => "2026-12-03T21:46:16.000000Z"
+  "updated_at" => "2026-12-03T21:46:17.000000Z"
+] // vendor/psy/psysh/src/ExecutionClosure.php(41) : eval()'d code:2
+
+
+--- Matching logs for Correlation ID ---
+
+rabbitmq-worker-3                           | {"message":"email.processing_started","context":{"service":"rabbitmq-worker","worke
+r":"32a6b32869ce","order_id":100766,"correlation_id":"6a863128-a3d1-41f0-a0db-47f904f7fdd7"},"level":200,"level_name":"INFO","cha
+nnel":"local","datetime":"2026-12-03T21:46:18.017101+00:00","extra":{}}
+rabbitmq-worker-3                           | {"message":"email.sent_successfully","context":{"service":"rabbitmq-worker","worker
+":"32a6b32869ce","order_id":100766,"correlation_id":"6a863128-a3d1-41f0-a0db-47f904f7fdd7"},"level":200,"level_name":"INFO","chan
+nel":"local","datetime":"2026-12-03T21:46:21.854772+00:00","extra":{}}
+
+
+
