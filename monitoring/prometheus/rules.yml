@@ -1,0 +1,47 @@
+groups:
+  - name: internet-apps
+    rules:
+      - alert: OrderEmailQueueHigh
+        expr: |
+          max(
+            rabbitmq_detailed_queue_messages_ready{
+              job="rabbitmq-queues",
+              queue="order_emails_queue"
+            }
+          ) > 20
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Order email queue is high
+          description: More than 20 messages are waiting for 2 minutes.
+
+      - alert: LaravelHighErrorRate
+        expr: |
+          (
+            sum(rate(internet_apps_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(internet_apps_http_requests_total[5m])), 1)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Laravel error rate is above 5 percent
+
+      - alert: InventoryServiceDown
+        expr: up{job="inventory-service"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Inventory service is down
+
+      - alert: LaravelBackendDown
+        expr: up{job="laravel"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Laravel backend replica is down
+          description: Prometheus cannot scrape one Laravel backend replica.    

@@ -1,27 +1,37 @@
 <?php
 
+$allowedOrigins = array_values(array_filter(array_map(
+    'trim',
+    explode(',', (string) env('CORS_ALLOWED_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173'))
+)));
+
 return [
+    /*
+     * /instance is the endpoint the k6 tests call to prove which replica
+     * served a request, so it must be CORS-enabled for the SPA as well.
+     */
     'paths' => [
         'api/*',
-        'sanctum/csrf-cookie',
         'instance',
+        'sanctum/csrf-cookie',
+        'broadcasting/auth',
     ],
 
-    'allowed_methods' => ['*'],
+    'allowed_methods' => [
+        '*',
+    ],
 
-    // Env-driven so the SPA origin can change without editing committed code.
-    'allowed_origins' => array_values(array_filter(array_map(
-        'trim',
-        explode(',', env('CORS_ALLOWED_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173'))
-    ))),
+    'allowed_origins' => $allowedOrigins,
 
     'allowed_origins_patterns' => [],
 
-    'allowed_headers' => ['*'],
+    'allowed_headers' => [
+        '*',
+    ],
 
-    // Required so the browser can read the replica identifier added by
-    // BackendInstanceHeader (proof of load distribution in the SPA console).
-    'exposed_headers' => ['X-Backend-Instance'],
+    'exposed_headers' => [
+        'X-Backend-Instance',
+    ],
 
     'max_age' => 0,
 

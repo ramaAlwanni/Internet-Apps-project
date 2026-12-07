@@ -122,5 +122,6 @@ return [
         'driver' => env('APP_MAINTENANCE_DRIVER', 'file'),
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
-
+'service_name' => env('APP_SERVICE_NAME', 'laravel-api'),
+'instance_id' => env('APP_INSTANCE_ID', gethostname() ?: 'unknown'),
 ];
