@@ -72,10 +72,7 @@ public function handle(): void
             throw new \InvalidArgumentException('Invalid order ID.');
         }
 
-        /*
-         * محاولة حجز الطلب للمعالجة.
-         * بسبب unique(order_id)، عامل واحد فقط يستطيع النجاح.
-         */
+     
         $claimed = DB::table('sent_order_emails')->insertOrIgnore([
             'order_id' => $orderId,
             'status' => 'sending',
@@ -90,20 +87,14 @@ public function handle(): void
                 ->where('order_id', $orderId)
                 ->first();
 
-            /*
-             * إذا كان البريد أُرسل سابقًا، نتخطى الرسالة
-             * حتى لا يتم إرسال البريد مرتين.
-             */
+           
             if ($row && $row->status === 'sent') {
                 Log::info('email.skipped_already_sent');
 
                 return;
             }
 
-            /*
-             * إذا كان هناك عامل آخر يرسل البريد حاليًا،
-             * نعيد المحاولة لاحقًا.
-             */
+         
             $tookOver = DB::table('sent_order_emails')
                 ->where('order_id', $orderId)
                 ->where('status', 'sending')
@@ -127,15 +118,11 @@ public function handle(): void
         Log::info('email.processing_started');
 
         try {
-            /*
-             * مكان إرسال البريد الوحيد.
-             */
+           
             Mail::to($this->orderData['user_email'])
                 ->send(new OrderConfirmationMail($this->orderData));
         } catch (\Throwable $exception) {
-            /*
-             * حذف الحجز حتى تسمح إعادة المحاولة بإرسال البريد.
-             */
+           
             DB::table('sent_order_emails')
                 ->where('order_id', $orderId)
                 ->where('status', 'sending')
@@ -149,9 +136,7 @@ public function handle(): void
             throw $exception;
         }
 
-        /*
-         * نغيّر الحالة إلى sent فقط بعد نجاح الإرسال.
-         */
+     
         DB::table('sent_order_emails')
             ->where('order_id', $orderId)
             ->where('status', 'sending')
@@ -163,10 +148,7 @@ public function handle(): void
 
         Log::info('email.sent_successfully');
     } finally {
-        /*
-         * مهم جدًا لأن Worker عملية طويلة التشغيل.
-         * يجب ألا ينتقل Correlation ID إلى Job آخر.
-         */
+     
         CorrelationId::clear();
         Log::withoutContext();
     }

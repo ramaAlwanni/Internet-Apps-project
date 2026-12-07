@@ -16,6 +16,7 @@ final class ObservabilityMiddleware
         $correlationId = CorrelationId::start(
             $request->header(CorrelationId::header())
         );
+
         $started = hrtime(true);
 
         Log::withContext([
@@ -27,22 +28,39 @@ final class ObservabilityMiddleware
         $request->attributes->set('correlation_id', $correlationId);
 
         $status = 500;
+
         try {
             $response = $next($request);
+
             $status = $response->getStatusCode();
+
             $response->headers->set(
                 CorrelationId::header(),
                 $correlationId
             );
+
             return $response;
         } finally {
-            Metrics::httpRequest(
-                $request,
-                $status,
-                (hrtime(true) - $started) / 1_000_000_000
-            );
-            CorrelationId::clear();
-            Log::withoutContext();
+            $durationSeconds = (hrtime(true) - $started) / 1_000_000_000;
+
+            try {
+                if (!$request->is('api/metrics')) {
+                    Metrics::httpRequest(
+                        $request,
+                        $status,
+                        $durationSeconds
+                    );
+                }
+            } catch (\Throwable $exception) {
+
+                Log::warning('observability.metric_failed', [
+                    'exception_class' => get_class($exception),
+                    'error' => $exception->getMessage(),
+                ]);
+            } finally {
+                CorrelationId::clear();
+                Log::withoutContext();
+            }
         }
     }
 }
