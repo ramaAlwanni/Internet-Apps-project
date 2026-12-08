@@ -29,12 +29,55 @@ public class InventoryBusinessService {
             throw new IllegalArgumentException("Initial quantity cannot be negative.");
         }
 
-        jdbcTemplate.update(
-                "INSERT IGNORE INTO inventory_items (product_id, available_quantity) VALUES (?, ?)",
-                productId,
-                initialQuantity
+        Integer existing = jdbcTemplate.query(
+                "SELECT available_quantity FROM inventory_items WHERE product_id = ? FOR UPDATE",
+                rs -> rs.next() ? rs.getInt(1) : null,
+                productId
         );
-        return getAvailableQuantity(productId);
+
+        if (existing == null) {
+            jdbcTemplate.update(
+                    "INSERT INTO inventory_items (product_id, available_quantity) VALUES (?, ?)",
+                    productId,
+                    initialQuantity
+            );
+            return initialQuantity;
+        }
+
+        Integer reservationCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM reservation_items WHERE product_id = ?",
+                Integer.class,
+                productId
+        );
+        boolean hasReservationHistory = reservationCount != null && reservationCount > 0;
+
+        // If a stale row exists for a reused product ID but there is no reservation history,
+        // sync the quantity to the newly created product's initial stock.
+        if (!hasReservationHistory && existing != initialQuantity) {
+            jdbcTemplate.update(
+                    "UPDATE inventory_items SET available_quantity = ? WHERE product_id = ?",
+                    initialQuantity,
+                    productId
+            );
+            LOGGER.info(
+                    "ensureProductStock reconciled stale inventory row for product {} (old={}, new={}).",
+                    productId,
+                    existing,
+                    initialQuantity
+            );
+            return initialQuantity;
+        }
+
+        if (hasReservationHistory && existing != initialQuantity) {
+            LOGGER.warn(
+                    "ensureProductStock kept existing inventory for product {} because reservation history exists (current={}, requested={}).",
+                    productId,
+                    existing,
+                    initialQuantity
+            );
+        }
+
+        return existing;
     }
 
     @Transactional(readOnly = true)
