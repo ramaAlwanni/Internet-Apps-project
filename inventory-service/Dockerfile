@@ -12,6 +12,7 @@ FROM eclipse-temurin:21-jre
 WORKDIR /app
 
 COPY --from=build /workspace/target/inventory-service-*.jar /app/inventory-service.jar
+RUN mkdir -p /app/logs
 
 EXPOSE 8081 9090
 

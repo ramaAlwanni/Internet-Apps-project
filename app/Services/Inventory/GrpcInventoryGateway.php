@@ -19,7 +19,7 @@ use App\Support\CorrelationId;
 use App\Observability\Metrics;
 class GrpcInventoryGateway implements InventoryGateway
 {
-    private const DEFAULT_TIMEOUT_SECONDS = 5.0;
+    private const DEFAULT_TIMEOUT_SECONDS = 2.0;
 
     private const STATUS_DEADLINE_EXCEEDED = 4;
 

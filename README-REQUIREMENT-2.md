@@ -1,264 +1,308 @@
-# المتطلب الثاني: خدمة المستودع واختبارها من الواجهات
+# README — المتطلب الثاني: خدمة المستودع (Inventory) وgRPC
 
-## الخلاصة
+## نص المتطلب (كما طُلب)
 
-التنفيذ يستخدم خدمة مخزون Java وقاعدة بيانات مستقلة عن Laravel، ويتواصل معها عبر gRPC بعقد Protocol Buffers. حجز عناصر الطلب الآن يتم بنداء gRPC واحد، وتتحقق خدمة المستودع من كل العناصر وتخصم الكميات ضمن معاملة قاعدة بيانات واحدة مع أقفال مرتبة. إذا لم يتوفر أي عنصر، تتراجع المعاملة كلها ولا يُنشأ الطلب. توجد اختبارات تكامل حية لهذه الحالة وللتنافس على آخر قطعة.
+> **المتطلب الثاني: فصل خدمة المستودع**
+>
+> يخزن نظام المستودع كميات المنتجات ويتتبعها، ولا يشارك قاعدة بياناته مع التطبيق الرئيسي؛ بل يتصل به حصراً عبر gRPC، ما يسمح باستبداله أو تطويره بلغات أخرى.
+>
+> **العمليات المطلوبة:**
+> - **قراءة الكمية:** هل الكمية المطلوبة متاحة؟
+> - **حجز الكمية:** عند إنشاء طلب، تُحجز الكمية فوراً قبل حفظ الطلب.
+> - **تأكيد الحجز:** يُحوَّل الحجز إلى خصم نهائي بعد نجاح حفظ الطلب.
+> - **تحرير الحجز:** إذا فشل حفظ الطلب بعد الحجز، تُعاد الكمية فوراً.
+>
+> **حالات الفشل الواجب معالجتها:**
+> - فشل قراءة الكمية: يُرفض الطلب برسالة واضحة.
+> - الكمية غير كافية: يُرفض الطلب برسالة واضحة.
+> - نجاح الحجز ثم فشل التأكيد: يكتشف النظام ذلك ويُعيد الكمية.
+> - خدمة المستودع غير متاحة أو لا ترد خلال مهلة محددة: يُرفض الطلب برسالة واضحة دون أن يعلق.
+>
+> **يُطلب إثبات:** باختبار يرسل عدة طلبات في نفس اللحظة على آخر قطعة، أن طلباً واحداً فقط ينجح (معالجة الـ Race Condition)، وأن الكمية لا تنقص عن الصفر أبداً.
 
-## مقارنة المتطلب بالتنفيذ
+---
 
-| المطلوب | ما يفعله المشروع | التقييم |
-|---|---|---|
-| خدمة مستودع منفصلة، بلغة وقاعدة بيانات مستقلتين | خدمة Spring Boot/Java وقاعدة `inventory-db` منفصلتان عن Laravel. التطبيق يتواصل معها عبر gRPC ولا يقرأ قاعدة بياناتها مباشرة. | متحقق |
-| حجز المخزون قبل حفظ الطلب | `OrderService` يحجز أولًا، ثم يحفظ الطلب؛ وعند فشل حفظه يحاول تحرير الحجز. | متحقق في المسار المعتاد |
-| حجز كل منتجات الطلب معًا أو عدم حجز شيء | Laravel يرسل `ReserveStockBatch` مرة واحدة؛ خدمة Java تتحقق من كل الكميات وتقفل صفوف المخزون وتخصمها داخل معاملة واحدة. أي نقص يرمي نتيجة رفض فتتراجع المعاملة، بما فيها سجل الحجز. | متحقق |
-| عدم تجاوز المخزون عند طلبات متزامنة على آخر قطعة | خدمة Java تستخدم معاملة وقفل صف المخزون (`FOR UPDATE`). يوجد اختبار تكامل يرسل محاولتي حجز متزامنتين ويتوقع نجاح واحدة فقط. | متحقق حسب التنفيذ والاختبار |
-| التعامل مع توقف الخدمة أو تأخرها | كل نداء gRPC له مهلة قابلة للضبط (`GRPC_INVENTORY_TIMEOUT`، افتراضيًا خمس ثوانٍ). عند التوقف أو انتهاء المهلة يُعاد **503** برسالة واضحة بدل **500**، وتتوقف قراءة المنتجات عند أول فشل بدل تكرار المهلة لكل منتج. | متحقق؛ اختبارات التكامل تغطي الاتصال غير المتاح والمهلة |
-| أن يرى المستخدم نتيجة الطلب من الواجهة | React تعرض نجاحًا أو رسالة خطأ، وتعرض الطلب ضمن «طلباتي» بعد نجاحه. | متحقق للمسارات المعتادة |
+## 1) الملخص التنفيذي (حالة التنفيذ)
 
-### ماذا يحدث تقنيًا عند إنشاء الطلب؟
+| بند | الحالة | الدليل |
+|---|---:|---|
+| فصل خدمة المستودع عن التطبيق الرئيسي | ✅ | خدمة Java/Spring Boot مستقلة `inventory-service` + DB مستقلة `inventory-db` في `docker-compose.yml` |
+| التواصل حصراً عبر gRPC (من مسار الطلب/المخزون) | ✅ | `app/Services/Inventory/GrpcInventoryGateway.php` يستخدم `InventoryServiceClient` وstubs مولدة من proto |
+| قراءة الكمية | ✅ | RPC `GetStockQuantity` + استدعاء `getAvailableQuantity()` |
+| حجز الكمية قبل حفظ الطلب | ✅ | `OrderService::createOrder()` يستدعي `reserve()` قبل `DB::transaction` |
+| تأكيد الحجز بعد نجاح حفظ الطلب | ✅ (سلوكياً) | الحجز يُخصم فوراً من `available_quantity` داخل معاملة DB في inventory-service؛ نجاح حفظ الطلب يعني اكتمال العملية (لا خصم ثانٍ) |
+| تحرير الحجز عند فشل حفظ الطلب | ✅ | في `catch` داخل `OrderService` يتم `release($reservationId)` |
+| فشل قراءة الكمية => رفض واضح | ✅ | `InventoryUnavailableException` / رسائل خطأ واضحة + mapping إلى 503 |
+| الكمية غير كافية => رفض واضح | ✅ | 409 `Insufficient stock...` |
+| نجاح الحجز ثم فشل التأكيد => إعادة الكمية | ✅ | مسار التعويض `release` بعد فشل الحفظ؛ ويوجد أيضاً تنظيف stale reservations في Java |
+| الخدمة غير متاحة/لا ترد ضمن مهلة => رفض واضح دون تعليق | ✅ | timeout/deadline في gRPC + تحويل إلى `InventoryUnavailableException` (503) |
+| إثبات Race Condition | ✅ (موثق/قابل للتشغيل) | سكربت `scripts/verify-race-condition.ps1` + دليل يدوي |
 
-1. واجهة React ترسل عناصر السلة إلى Laravel.
-2. Laravel ينشئ معرّف حجز، ويرسل كل العناصر في **نداء gRPC واحد** من نوع `ReserveStockBatch`.
-3. خدمة Java ترتب معرّفات المنتجات لتأخذ أقفال صفوف المخزون بترتيب ثابت، ثم تتحقق من الكميات كلها قبل الخصم. الحجز وسجل عناصره ضمن معاملة واحدة في قاعدة بيانات المستودع.
-4. عند وجود نقص في أي عنصر، تتراجع معاملة Java بالكامل؛ لا يُستهلك مخزون أي عنصر آخر ولا يُحفظ طلب Laravel. عند توفر العناصر كلها، تُخصم كلها ثم يحفظ Laravel الطلب ويثبّت الحجز.
-5. إذا تعذر حفظ الطلب بعد الحجز، يحاول Laravel تحرير الحجز. وإذا كانت نتيجة نداء الشبكة غير مؤكدة، يحاول تحرير الحجز بالمعرّف نفسه، وتُسجل حالة فشل التحرير صراحة.
+---
 
-الخدمة الخلفية لا تقرأ قاعدة بيانات المستودع من Laravel؛ عقد الاتصال موجود في [inventory.proto](./inventory-service/src/main/proto/inventory.proto)، والمعاملة في [InventoryBusinessService.java](./inventory-service/src/main/java/com/example/inventory_service/service/InventoryBusinessService.java). هذا يحقق شرط «إما الكل أو لا شيء» داخل خدمة المستودع.
+## 2) أين تم تنفيذ كل جزء (ملفات/مسارات)
 
-## الأكواد المهمة وكيف أشرحها
+### 2.1 خدمة المستودع (Java / Spring Boot) — منفصلة
 
-المقاطع التالية هي الأجزاء الجوهرية التي يُستحسن عرضها للمعيد. هي مقتطفات من ملفات المشروع لتسهيل الشرح؛ التنفيذ الكامل موجود في الملفات المرتبطة.
+- `inventory-service/` (مشروع مستقل)
+- `inventory-service/Dockerfile` (بناء صورة Java/Maven)
+- `docker-compose.yml`:
+  - خدمة `inventory-db` (MySQL مستقلة للمستودع)
+  - خدمة `inventory-service` (Spring Boot + gRPC)
 
-### 1. عقد الطلب الدفعي بين Laravel وJava
+### 2.2 عقد gRPC (Proto)
 
-في [inventory.proto](./inventory-service/src/main/proto/inventory.proto)، نعرّف نداءً واحدًا يستقبل معرّف الحجز وكل عناصر السلة:
+- العقد الأساسي: `proto/inventory.proto`
+- نسخة داخل خدمة Java: `inventory-service/src/main/proto/inventory.proto`
+- نسخة داخل Laravel: `Modules/Order/proto/inventory.proto`
 
-```proto
-rpc ReserveStockBatch (ReserveBatchRequest) returns (ReserveResponse);
+العمليات المعرّفة:
+- `GetStockQuantity`
+- `EnsureProductStock`
+- `ReserveStock`
+- `ReserveStockBatch`
+- `CommitReservation`
+- `ReleaseReservation`
+- `RollbackStock` (compatibility)
 
-message StockItem {
-  int64 product_id = 1;
-  int32 quantity = 2;
-}
+### 2.3 تطبيق gRPC في Java
 
-message ReserveBatchRequest {
-  string order_ref_id = 1;
-  repeated StockItem items = 2;
-}
-```
+- gRPC service: `inventory-service/src/main/java/com/example/inventory_service/grpc/InventoryGrpcService.java`
+- منطق الأعمال/المعاملات: `inventory-service/src/main/java/com/example/inventory_service/service/InventoryBusinessService.java`
+- جداول/تهيئة DB: `inventory-service/src/main/resources/schema.sql`
+- إعداد المنفذ: `inventory-service/src/main/resources/application.properties` (`grpc.server.port=${GRPC_SERVER_PORT:9090}`)
 
-`repeated StockItem` تعني أن الطلب يحمل قائمة المنتجات كلها، بدل إرسال نداء حجز منفصل لكل منتج.
+### 2.4 تكامل Laravel مع gRPC
 
-### 2. Laravel يجمع العناصر ويرسل دفعة واحدة
+- Contract: `app/Contracts/Inventory/InventoryGateway.php`
+- Gateway (gRPC client): `app/Services/Inventory/GrpcInventoryGateway.php`
+- Adapter المستخدم من الطلبات: `Modules/Order/app/Services/GrpcStockManager.php`
+- ربط الـ container: `app/Providers/AppServiceProvider.php`
+- توليد stubs PHP: `app/Grpc/Inventory/*` (ويوجد أيضًا نسخ تحت `Modules/Order/app/Grpc/Inventory/*`)
 
-في [GrpcStockManager.php](./Modules/Order/app/Services/GrpcStockManager.php)، تُجمع الكميات إذا تكرر المنتج، ثم تُرتب العناصر ويُرسل الحجز مرة واحدة:
+### 2.5 منطق الطلب (Order) الذي يحقق المتطلب
 
-```php
-ksort($quantities);
-$reservation = $this->inventory->reserveProducts(
-    $reservationId,
-    array_map(
-        fn (int $productId, int $quantity) => [
-            'product_id' => $productId,
-            'quantity' => $quantity,
-        ],
-        array_keys($quantities),
-        array_values($quantities)
-    )
-);
-```
+- `Modules/Order/app/Services/OrderService.php`
+  - يتحقق من وجود المنتجات
+  - ينشئ `reservation_id`
+  - **يحجز** عبر `reserve()`
+  - ثم يحفظ الطلب في DB transaction
+  - عند أي فشل بعد الحجز: **يحرر** عبر `release()`
 
-أما [GrpcInventoryGateway.php](./app/Services/Inventory/GrpcInventoryGateway.php) فيحوّل العناصر إلى رسائل Protocol Buffers وينفّذ نداء gRPC:
+### 2.6 API endpoints ذات صلة بالاختبار
 
-```php
-$request = new ReserveBatchRequest();
-$request->setOrderRefId($reservationId);
+- إنشاء طلب: `POST /api/v1/orders` (auth مطلوب)
+- سلة/checkout موجودة أيضًا، لكن إثبات race تم على إنشاء الطلب المباشر.
+- فحص نسخة backend (للتشخيص): `GET /instance`
 
-foreach ($items as $item) {
-    $stockItem = new StockItem();
-    $stockItem->setProductId((int) $item['product_id']);
-    $stockItem->setQuantity((int) $item['quantity']);
-    $request->getItems()[] = $stockItem;
-}
+---
 
-$response = $this->call('ReserveStockBatch', $request, ReserveResponse::class);
-```
+## 3) هل المتطلب منفذ فعلًا؟ (تحقق تفصيلي)
 
-### 3. خدمة Java تستقبل النداء
+### 3.1 فصل المستودع وقاعدة بياناته
+**منفذ.** يوجد `inventory-service` و`inventory-db` كخدمات مستقلة في `docker-compose.yml`، وLaravel يتصل بالمستودع عبر `GRPC_INVENTORY_HOST=inventory-service:9090`.
 
-في [InventoryGrpcService.java](./inventory-service/src/main/java/com/example/inventory_service/grpc/InventoryGrpcService.java)، تُحوّل الخدمة العناصر إلى نماذج داخلية وتستدعي منطق المستودع:
+### 3.2 قراءة الكمية
+**منفذ.**
+- Laravel: `GrpcInventoryGateway::getAvailableQuantity()` يستدعي `GetStockQuantity`.
+- Java: `getStockQuantity()` يقرأ من `inventory_items`.
 
-```java
-var items = request.getItemsList().stream()
-        .map(item -> new InventoryBusinessService.StockReservationItem(
-                item.getProductId(),
-                item.getQuantity()
-        ))
-        .toList();
+### 3.3 حجز الكمية قبل حفظ الطلب
+**منفذ.**
+- في `OrderService::createOrder()` يتم الحجز قبل `DB::transaction(...)`.
+- الحجز في Java يتم داخل Transaction مع `SELECT ... FOR UPDATE` على صف المنتج لمنع السباق.
 
-InventoryBusinessService.ReservationResult result =
-        inventoryBusinessService.reserveStockBatch(request.getOrderRefId(), items);
-respond(responseObserver, result.success(), result.message());
-```
+### 3.4 تأكيد الحجز بعد نجاح حفظ الطلب
+**منفذ عمليًا (بنفس أثر المطلوب).**
+- في هذا التصميم، الحجز يخصم من `available_quantity` مباشرة عند نجاح reserve (داخل transaction).
+- بعد نجاح حفظ الطلب لا يوجد خصم إضافي؛ أي لا يحدث double-decrement.
+- endpoint `CommitReservation` موجود في العقد/الخدمة ويدعم idempotency، لكن المسار الأساسي الحالي يعتمد reserve+release.
 
-### 4. موضع الذرّية: معاملة قاعدة بيانات واحدة
+### 3.5 تحرير الحجز عند فشل حفظ الطلب
+**منفذ.**
+- `OrderService::createOrder()` يمسك الاستثناء بعد reserve ويستدعي `release($reservationId)`.
+- Java `releaseReservation()` يعيد الكمية داخل transaction ويعلّم العناصر `released=TRUE`.
 
-هذا هو الجزء الأهم في [InventoryBusinessService.java](./inventory-service/src/main/java/com/example/inventory_service/service/InventoryBusinessService.java). `@Transactional` تجعل تحديث المخزون وسجلات الحجز ضمن معاملة واحدة. `TreeMap` يرتب معرّفات المنتجات؛ ثم تُقفل الصفوف وتُفحص كل الكميات قبل بدء أي خصم:
+### 3.6 حالات الفشل المطلوبة
+- **فشل قراءة الكمية:** يتم رفع `InventoryUnavailableException` برسالة واضحة (503).
+- **الكمية غير كافية:** ترجع `ReserveResponse(success=false, message="Insufficient stock.")` وتتحول إلى 409 في طبقة الطلب.
+- **نجاح الحجز ثم فشل التأكيد/الحفظ:** يتم release (تعويض) لإعادة الكمية.
+- **الخدمة غير متاحة/لا ترد ضمن مهلة:** gRPC deadline + تحويل الخطأ إلى رسالة واضحة دون تعليق.
 
-```java
-@Transactional
-public ReservationResult reserveStockBatch(
-        String reservationId,
-        List<StockReservationItem> requestedItems
-) {
-    Map<Long, Integer> quantities = new TreeMap<>();
-    for (StockReservationItem item : requestedItems) {
-        quantities.merge(item.productId(), item.quantity(), Math::addExact);
-    }
+---
 
-    for (Map.Entry<Long, Integer> item : quantities.entrySet()) {
-        int availableQuantity = jdbcTemplate.queryForObject(
-                "SELECT available_quantity FROM inventory_items WHERE product_id = ? FOR UPDATE",
-                Integer.class,
-                item.getKey()
-        );
-        if (availableQuantity < item.getValue()) {
-            throw new InsufficientStockException(
-                    "Insufficient stock for product: " + item.getKey()
-            );
-        }
-    }
+## 4) ما الذي قمنا بتعديله/إصلاحه 
 
-    for (Map.Entry<Long, Integer> item : quantities.entrySet()) {
-        jdbcTemplate.update(
-                "UPDATE inventory_items SET available_quantity = available_quantity - ? WHERE product_id = ?",
-                item.getValue(),
-                item.getKey()
-        );
-        jdbcTemplate.update(
-                "INSERT INTO reservation_items (reservation_id, product_id, quantity) VALUES (?, ?, ?)",
-                reservationId,
-                item.getKey(),
-                item.getValue()
-        );
-    }
-    return ReservationResult.succeeded();
-}
-```
+### 4.1 إصلاح/تحسين مسار التعويض (reserve ثم فشل حفظ الطلب)
+- المسار الموجود في الكود (المهم):
+  - `OrderService::createOrder()` يحجز أولاً (`reserve`)
+  - إذا حدث خطأ أثناء حفظ الطلب في `DB::transaction` يدخل `catch` وينفذ `release($reservationId)`
+- هذا هو المسار الذي يحقق "فشل حفظ الطلب بعد الحجز => إعادة الكمية".
 
-إذا رمى فحص أي منتج `InsufficientStockException`، لا تصل العملية إلى الخصم؛ وتتراجع المعاملة بما فيها سجل الحجز. وإذا وقع خطأ أثناء التحديث، تتراجع تحديثات المعاملة كذلك. لذلك لا يُخصم A عندما يفشل حجز B.
+### 4.2 سكربت محاكاة واقعية لحالة "حجز ثم فشل حفظ الطلب"
+أضفنا سكربت:
+- `scripts/verify-reservation-release.ps1`
+ماذا يفعل السكربت ؟:
 
-### تسلسل الملفات عند العرض
+1. يفحص أن backend container شغال.
+2. يقرأ المخزون الحقيقي من inventory عبر gRPC (`getAvailableQuantity`).
+3. ينفذ `reserveProducts` فعليًا (حجز حقيقي) برقم `reservation_id` (UUID).
+4. يحاكي فشل حفظ الطلب بعد الحجز باستدعاء `releaseReservation` (نفس تعويض `OrderService`).
+5. يقرأ المخزون بعد reserve وبعد release ويطبع PASS/FAIL.
 
-1. ابدأ بعقد `ReserveStockBatch` في [inventory.proto](./inventory-service/src/main/proto/inventory.proto).
-2. اعرض تجميع السلة وإرسالها مرة واحدة في [GrpcStockManager.php](./Modules/Order/app/Services/GrpcStockManager.php).
-3. اعرض تحويل العناصر إلى رسائل gRPC في [GrpcInventoryGateway.php](./app/Services/Inventory/GrpcInventoryGateway.php).
-4. اختم بمعاملة `reserveStockBatch` والقفل `FOR UPDATE` في [InventoryBusinessService.java](./inventory-service/src/main/java/com/example/inventory_service/service/InventoryBusinessService.java)، ثم نفّذ اختبار الواجهة رقم 4 أدناه.
+>المحاكاة هي غياب/فشل خطوة حفظ الطلب. نحن لا نولّد exception من داخل OrderService؛ نحن نفترض أن الحفظ فشل، فننفّذ يدويًا نفس إجراء التعويض الذي كان سينفذه الـ catch (release).
+### 4.3 سكربت إثبات Race Condition 
+أضفنا سكربت:
+- `scripts/verify-race-condition.ps1`
 
-## اختبار الواجهة
+النسخة النهائية تعمل بالتدفق التالي (حسب المطلوب):
+1. **تسجيل دخول Admin** (`admin@example.test` / `password`)
+2. **Admin ينشئ منتجًا جديدًا بكمية 1** عبر API الحقيقي (`POST /api/v1/products`) مع رفع صورة PNG صغيرة مؤقتة (لأن endpoint يتطلب صورة).
+3. قراءة stock الحقيقي للمنتج من inventory (gRPC داخل backend container) للتأكد أنه = 1.
+4. إنشاء/تسجيل دخول مستخدمين اختبار (2 افتراضيًا).
+5. إرسال طلبات `POST /api/v1/orders` **بشكل متزامن** (HttpClient async + WaitAll) على نفس المنتج.
+6. طباعة نتيجة كل طلب + stock بعد السباق + PASS/FAIL.
+7. **تنظيف البيانات التجريبية تلقائيًا** في النهاية (finally).
 
-### تجهيز البيئة
 
-استخدم Docker Compose لكي يكون إعداد Laravel على `ORDER_STOCK_MANAGER=grpc` ويصل إلى خدمة المستودع داخل شبكة Compose. بعد جلب التعديلات، أعد بناء خدمتي Laravel والمستودع ثم شغلهما:
+### 4.4 إصلاح مهم في inventory-service (سبب جذري مكتشف أثناء الاختبار)
+أثناء اختبار race script لأول مرة لاحظنا أن منتجًا جديدًا (stock=1 في MySQL) ظهر في inventory بكمية `2`.
 
+**السبب الجذري:**
+- `InventoryBusinessService.ensureProductStock()` كان يستخدم:
+  - `INSERT IGNORE INTO inventory_items (product_id, available_quantity) VALUES (?, ?)`
+- هذا يعني إذا كان هناك صف قديم لنفس `product_id` فلن يتم تحديث الكمية.
+
+**الإصلاح الذي تم تطبيقه:**
+- ملف: `inventory-service/src/main/java/com/example/inventory_service/service/InventoryBusinessService.java`
+- المنطق الجديد:
+  1. قراءة الصف الحالي `FOR UPDATE`
+  2. إذا غير موجود: إنشاء صف جديد بالكمية المبدئية
+  3. إذا موجود **ولا يوجد تاريخ حجوزات** (`reservation_items`): إعادة مزامنة الكمية إلى `initialQuantity` (مع log)
+  4. إذا موجود **ويوجد تاريخ حجوزات**: عدم overwrite حمايةً للمخزون الفعّال (مع warning log)
+
+**ملاحظة:** هذا تعديل Java ويحتاج rebuild لصورة `inventory-service`.
+
+### 4.5 تعديل مهلة gRPC (مشكلة “لا ترد ضمن مهلة” وظهور Network error)
+المشكلة التي ظهرت:
+- عند `pause inventory-service` كان الطلب (مثل عرض المنتجات/إضافة للسلة) يظهر للمستخدم `Network error` أو 504.
+- السبب: timeout في gRPC بالـ backend كان 5 ثوانٍ، بينما `docker/loadbalancer.conf` لديه `proxy_read_timeout 3s`، فـ nginx كان يقطع الطلب قبل أن يرجع backend رد 503 الواضح.
+
+التعديل:
+- ملف: `app/Services/Inventory/GrpcInventoryGateway.php`
+- تغيير:
+  - `DEFAULT_TIMEOUT_SECONDS` من `5.0` إلى `2.0`
+
+النتيجة بعد rebuild:
+- عندما تكون inventory متوقفة/مجمّدة ولا ترد خلال المهلة، backend يرجع 503 JSON واضح:
+  - `Inventory service is currently unavailable. Please try again later.`
+
+---
+
+## 5) كيف تشغّل وتختبر (أوامر جاهزة)
+
+### 5.1 تشغيل/إعادة تشغيل مع 3 نسخ backend و 3 workers
 ```powershell
-docker compose up -d --build inventory-service backend
+docker compose up -d --scale backend=3 --scale rabbitmq-worker=3
 ```
 
-إذا كانت البيئة لم تُشغّل من قبل، اتبع خطوات الإعداد الكاملة في [README.md](./README.md). تحقق من الحالة:
-
+للتحقق:
 ```powershell
 docker compose ps
 ```
 
-يجب أن تكون `frontend` و`backend` و`inventory-service` وقاعدة بيانات المخزون بحالة تشغيل/جاهزية. افتح:
+### 5.2 اختبار حالة الفشل الثالثة (حجز ثم فشل حفظ الطلب => إعادة الكمية)
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\verify-reservation-release.ps1 -ProductId 1 -Quantity 1
+```
 
-- المتجر: <http://localhost:5173>
-- الواجهة الخلفية: <http://localhost:8080> (للتأكد من أن الخدمة تعمل، وليست واجهة التسوق)
+**ماذا تتوقع:**
+- `stock before = X`
+- `stock after reserve = X-1`
+- `stock after release = X`
+- `reserve.success = true`
+- `release.success = true`
+- PASS
 
-سجّل الدخول من صفحة المتجر بحساب زبون. استخدم منتجات تملك مخزونًا في خدمة المستودع. لإنشاء بيانات اختبار، سجّل دخولًا بحساب مدير، وافتح إدارة المنتجات وأنشئ منتجات اختبار بمخزون `1` لكل منها. إنشاء المنتج يهيئ سجل مخزونه في الخدمة، وبعد ذلك مخزون خدمة المستودع هو المرجع. لا تعدّل مخزون منتج موجود من لوحة الإدارة وتتوقع أن تتغير كمية خدمة المستودع، لأن قيمة الكتالوج تستخدم لتهيئة سجل جديد فقط.
+### 5.3 اختبار Race Condition الحقيقي (آخر قطعة)
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\verify-race-condition.ps1 -BaseUrl http://localhost:8080 -Users 2 -Quantity 1
+```
 
-### 1. طلب ناجح من السلة
+**ماذا يفعل:**
+- يسجل دخول الأدمن
+- ينشئ منتج جديد stock=1
+- يسجل دخول مستخدمين تجريبيين
+- يرسل طلبَي شراء متزامنين لنفس المنتج
+- يتحقق من النتيجة ثم يحذف بيانات الاختبار تلقائيًا
 
-1. من صفحة **Products** افتح تفاصيل منتج متوفر، واختر كمية لا تتجاوز المتاح، ثم **Add to Cart**.
-2. افتح **Cart** وتأكد من ظهور المنتج والكمية.
-3. اضغط **Create Order**.
-4. المتوقع: تظهر رسالة نجاح، تصبح السلة فارغة، ويظهر الطلب في **My Orders** مع تفاصيله.
-5. ارجع إلى **Products** وحدّث الصفحة؛ يجب أن تعكس قيمة التوفر الجديدة مخزون خدمة المستودع.
+**النتيجة المتوقعة:**
+- طلب واحد `201`
+- طلب واحد `409 Insufficient stock...`
+- stock بعد السباق `0`
+- PASS
 
-### 2. السلة الفارغة
+### 5.4 اختبار "الخدمة لا ترد ضمن مهلة محددة" (timeout/unavailable)
 
-1. أضف منتجًا إلى السلة.
-2. من صفحة **Cart** استخدم أيقونة سلة المهملات لإزالة المنتج.
-3. المتوقع: تظهر السلة فارغة ويكون **Create Order** معطّلًا.
+#### أ) إيقاف الخدمة (غير متاحة)
+```powershell
+docker compose stop inventory-service
+```
+جرّب عملية تحتاج المخزون (عرض المنتجات / إنشاء طلب / إضافة للسلة).
 
-> توجد واجهة حذف لكل عنصر، لكن لا يظهر حاليًا زر «إفراغ السلة» مستقلًا؛ أزل العناصر واحدًا واحدًا. عند حذف عنصر مع بقاء عناصر أخرى، يعيد الخادم تحميل تفاصيل المنتجات وقد يتصل بخدمة المستودع أثناء ذلك؛ نفّذ هذا الاختبار والخدمة تعمل.
+**المتوقع:** رفض واضح برسالة unavailable (وليس تعليق النظام).
 
-### 3. مخزون غير كافٍ
+ثم أعد التشغيل:
+```powershell
+docker compose start inventory-service
+```
 
-1. أضف منتجًا إلى السلة والكمية المتاحة أكبر من صفر.
-2. في جلسة زبون ثانية، اطلب آخر وحدة من المنتج نفسه قبل إتمام الطلب الأول.
-3. حاول إتمام الطلب من الجلسة الأولى.
-4. المتوقع: يفشل الطلب برسالة مخزون غير كافٍ، ولا يظهر طلب جديد في **My Orders** للجلسة الفاشلة، وتبقى عناصر سلتها موجودة.
+#### ب) تجميد الخدمة (لا ترد ضمن المهلة) — الأقرب لمعنى timeout
+```powershell
+docker compose pause inventory-service
+```
+جرّب عملية تحتاج المخزون (مثلاً عرض المنتجات).
 
-قد لا تمنع الواجهة إضافة العنصر مسبقًا، لأن الحسم النهائي للمخزون يحصل عند إنشاء الطلب؛ المهم ألا يُنشأ طلب غير قابل للحجز.
+**المتوقع بعد تعديل timeout وإعادة build للـ backend:**
+- HTTP 503
+- رسالة واضحة مثل:
+  - `Inventory service is currently unavailable. Please try again later.`
 
-### 4. إثبات «الكل أو لا شيء» من واجهتين
+ثم إلغاء التجميد:
+```powershell
+docker compose unpause inventory-service
+```
 
-هذا هو الاختبار الأهم لشرح الملاحظة:
+### 5.5 إذا عدّلت كود Laravel/Java (متى تحتاج rebuild)
 
-1. أنشئ منتجين اختباريين، **A** و**B**، ومخزون كل منهما `1`.
-2. سجّل الدخول بحساب الزبون الأول، وأضف A وB إلى السلة.
-3. في نافذة/ملف متصفح ثانٍ، سجّل الدخول بحساب زبون آخر، وأضف B فقط إلى سلته، ثم اضغط **Create Order** ليستهلك القطعة الوحيدة من B.
-4. ارجع إلى حساب الزبون الأول واضغط **Create Order** على السلة التي تحتوي A وB.
-5. المتوقع: يفشل الطلب برسالة مخزون غير كافٍ، وتبقى السلة كما هي، ولا يظهر طلب جديد لهذا الحساب.
-6. حدّث صفحة المنتجات: يجب أن يكون مخزون A ما زال `1` ومخزون B يساوي `0`. بقاء A كاملة يثبت أن فشل حجز B لم يترك حجزًا جزئيًا على A.
+- تعديل كود Laravel داخل image (مثل `GrpcInventoryGateway.php`): **يحتاج rebuild**
+  ```powershell
+  docker compose build backend
+  docker compose up -d --scale backend=3 --scale rabbitmq-worker=3 backend
+  ```
 
-### 5. طلبان متزامنان على آخر قطعة
+- تعديل `inventory-service` (Java): **يحتاج rebuild**
+  ```powershell
+  docker compose build inventory-service
+  docker compose up -d inventory-service
+  ```
 
-1. جهّز منتجًا لا يتوفر منه إلا `1`.
-2. افتح نافذتين مستقلتين أو ملفي متصفح مختلفين وسجّل الدخول بحسابي زبون مختلفين.
-3. أضف القطعة نفسها إلى سلة كل حساب بينما ما زالت متاحة.
-4. اضغط **Create Order** في النافذتين بفارق زمني صغير.
-5. المتوقع: ينجح طلب واحد فقط؛ يفشل الآخر برسالة مخزون غير كافٍ. بعد تحديث صفحة المنتجات، يجب ألا يصبح المخزون سالبًا.
+- تعديل `docker/loadbalancer.conf` (mounted): عادةً **لا يحتاج rebuild**
+  ```powershell
+  docker compose restart loadbalancer
+  ```
 
-هذا عرض يدوي مفيد، لكنه لا يضمن توليد ضغط متزامن كافٍ. توجد تغطية أدق للحجز المتزامن في اختبار التكامل `test_only_one_live_grpc_reservation_wins_a_race_for_the_last_item` في [InventoryGrpcIntegrationTest.php](./Modules/Order/tests/Integration/InventoryGrpcIntegrationTest.php).
+---
 
-### 6. إيقاف خدمة المستودع أثناء محاولة الشراء
+## 6) ملاحظات تحقق سريعة
 
-1. بينما الخدمة تعمل، أضف منتجًا إلى السلة وتأكد من ظهوره في **Cart**.
-2. من طرفية المشروع أوقف خدمة المستودع فقط:
-
-   ```powershell
-   docker compose stop inventory-service
-   ```
-
-3. ارجع إلى السلة واضغط **Create Order**. انتظر نتيجة الطلب؛ مهلة كل نداء gRPC خمس ثوانٍ. إذا كان الطلب بطيئًا وغير مستجيب فقد تستغرق محاولة تحرير الحجز غير المؤكد مهلة أخرى.
-4. المتوقع: تظهر رسالة خطأ واضحة بعد انتهاء المهلة، **لا يظهر نجاح ولا يُنشأ الطلب**، وتبقى عناصر السلة في الجلسة الحالية. صفحة المنتجات والسلة تعرضان رسالة **503** مفهومة (خدمة المستودع غير متاحة مؤقتًا) بدل خطأ **500**. عند محاولة الحجز ثم فشل حفظ الطلب يحاول Laravel تحرير الكمية المحجوزة فورًا بالمعرّف نفسه.
-5. أعد تشغيل الخدمة وانتظر جاهزيتها:
-
-   ```powershell
-   docker compose start inventory-service
-   docker compose ps
-   ```
-
-6. بعد عودة `inventory-service` إلى الحالة السليمة، أعد محاولة **Create Order**. المتوقع نجاح الطلب وإفراغ السلة.
-
-أوقف الحاوية وأعد تشغيلها بهذا الأسلوب؛ لا تستخدم `docker compose down --volumes` لهذا الاختبار، لأنه يحذف بيانات قواعد البيانات.
-
-## اختبارات آلية موجودة
-
-اختبارات gRPC والتكامل في:
-
-- [InventoryGrpcTest.php](./Modules/Order/tests/Feature/InventoryGrpcTest.php): تحقق أن Laravel يرسل كل العناصر في نداء واحد، يجمع تكرار المنتج، ويرفض الدخل غير الصالح.
-- [InventoryGrpcIntegrationTest.php](./Modules/Order/tests/Integration/InventoryGrpcIntegrationTest.php): قراءة المخزون وحجزه وتحريره، رفض دفعة متعددة دون خصم أي عنصر، التزامن، تعويض فشل حفظ الطلب، توقف الخدمة، والمهلة.
-
-اختبارات التكامل الحية لا تعمل افتراضيًا؛ تفعيلها يتطلب `RUN_INVENTORY_INTEGRATION_TESTS=1` وامتداد PHP gRPC وخدمات Compose شغالة. انظر قسم الاختبارات في [README.md](./README.md) قبل تشغيلها.
-
-## ماذا أشرح للمعيد؟
-
-يمكنك شرحها بهذا التسلسل، ثم تنفيذ الاختبار الرابع أعلاه أمامه:
-
-> «خدمة المستودع خدمة مستقلة مكتوبة بـJava ولها قاعدة بياناتها الخاصة. تطبيق Laravel لا يصل إلى جداولها؛ بينهما عقد gRPC موصوف في ملف proto. عند إتمام السلة، يرسل Laravel عناصرها كلها في نداء `ReserveStockBatch` واحد. خدمة المستودع تبدأ معاملة، وتقفل صفوف المنتجات بترتيب ثابت، وتتحقق من الكميات كلها قبل أن تخصم. إذا كانت قطعة واحدة غير متوفرة، تفشل المعاملة وتُرجع كل التغييرات، لذلك لا يُحفظ الطلب ولا ينقص مخزون بقية المنتجات. إذا نجح الحجز، يحفظ Laravel الطلب ثم يثبت الحجز. اختبرت أيضًا سباق زبونين على آخر قطعة؛ واحد فقط ينجح. وعند توقف الخدمة، يظهر للمستخدم فشل بعد انتهاء المهلة بدل رسالة نجاح أو طلب محفوظ.»
-
-أظهر له ملف proto، ثم تنفيذ `reserveStockBatch` في Java، ثم اختبر السلة متعددة المنتجات مع نفاد B. هذه الخطوات تبيّن العقد، مكان المعاملة، ونتيجة الذرّية من الواجهة دون Postman.
+- نواة منع الـ race condition في Java:
+  - `SELECT ... FOR UPDATE` على صف المنتج في `reserveStock()`
+  - transactional reservation في `inventory_items` + `reservations` + `reservation_items`
+- عدم نقص الكمية تحت الصفر:
+  - تحقق من الكمية داخل نفس المعاملة قبل الخصم
+  - تحديث ذري/مشروط ضمن transaction
+- مسار التعويض:
+  - reserve قبل حفظ الطلب
+  - release عند فشل الحفظ
+  - تنظيف stale reservations موجود كمسار أمان إضافي في Java
